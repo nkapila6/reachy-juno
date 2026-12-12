@@ -10,7 +10,7 @@ from openwakeword.model import Model
 
 log = logging.getLogger(__name__)
 MODELS = Path(__file__).parent / "models"  # openwakeword's base models ship here too, so nothing downloads at the venue
-THRESHOLD, FRAMES = 0.9, 2  # held-out tests: 75% caught, ~0.75 false alarms an hour
+THRESHOLD, FRAMES = 0.5, 2  # 81% caught, ~2 false alarms an hour; the transcript vetoes those
 CHUNK = 1280  # 80 ms at 16 kHz, what openWakeWord eats
 COOLDOWN_S = 2.0
 
