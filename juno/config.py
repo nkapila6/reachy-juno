@@ -11,3 +11,4 @@ TTS_VOICE = os.environ.get("JUNO_VOICE", "george")
 
 WAKE_WORD = "juno"
 TTS_SAMPLE_RATE = 24000  # what eleven-flash returns for pcm
+VAD_THRESHOLD = int(os.environ.get("JUNO_VAD_THRESHOLD", "800"))  # tune on the robot
