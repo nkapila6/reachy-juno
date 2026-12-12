@@ -1,5 +1,6 @@
 # Entry point: start the robot, the brain and the phone page, then wait for Ctrl+C.
 import logging
+import os
 import signal
 import socket
 import threading
@@ -29,7 +30,7 @@ def main():
     for noisy in ("httpx", "httpx2", "openai", "primp", "ddgs", "websockets"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    audio, motion = Audio(), Motion()
+    audio, motion, agent = Audio(), Motion(), None
     try:
         audio.start()            # starts the robot daemon, wakes it, opens mic and speaker
         motion.start()           # 50Hz head and antenna loop
@@ -45,8 +46,13 @@ def main():
         log.info("shutting down")
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C arrives twice through uv; let cleanup finish
-        motion.stop()  # sends the robot to its sleep pose
-        audio.stop()
+        if agent:
+            agent.mute(True)  # stop listening and talking right away
+            agent.shush()
+        cleanup = threading.Thread(target=lambda: (motion.stop(), audio.stop()), daemon=True)
+        cleanup.start()
+        cleanup.join(timeout=6)  # closing the robot's audio can hang; don't wait forever
+        os._exit(0)  # the SDK's audio threads would otherwise keep the process alive
 
 
 if __name__ == "__main__":
