@@ -6,7 +6,9 @@ requires-python = ">=3.11"
 dependencies = [
     "ddgs>=9.16.1",
     "numpy",
+    "onnxruntime",
     "openai",
+    "openwakeword==0.6.0",
     "reachy-mini==1.9.0",
     "requests",
     "websockets",
@@ -23,3 +25,8 @@ dev = ["ruff>=0.6.0"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.uv]
+# openwakeword wants tflite-runtime on Linux, which has no Python 3.12 ARM wheel; we only use its ONNX backend
+# reachy-mini pins onnxruntime 1.27, which scores the hey juno model as 0 on real audio; 1.32 is verified on the robot
+override-dependencies = ["tflite-runtime; sys_platform == 'never'", "onnxruntime==1.32.0"]
