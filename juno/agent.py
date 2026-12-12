@@ -177,7 +177,11 @@ class Agent:
     def _speak(self, text):
         if self._shushed:
             return
-        pcm = openrouter.speak(text)
+        try:
+            pcm = openrouter.speak(text)
+        except Exception as e:  # one failed TTS call shouldn't sink the whole reply
+            log.warning("tts failed, skipping %r: %s", text, e)
+            return
         if self._shushed:  # pressed while TTS was in flight
             return
         self.motion.set("speaking")

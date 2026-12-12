@@ -31,9 +31,11 @@ if ! ssh "$ROBOT" "test -f $DIR/juno.env"; then
 fi
 
 if [ "${1:-}" = "run" ]; then
+	shift
+	cmd=$(printf '%q ' "${@:-juno}")  # quoted so lines like "I'm Juno" survive the ssh hop
 	echo "=== speaker volume to max ==="
 	ssh "$ROBOT" "amixer -c 0 cset numid=5 60,60 >/dev/null 2>&1 || true"
-	echo "=== running Juno on the robot (Ctrl+C to stop) ==="
+	echo "=== running $cmd on the robot (Ctrl+C to stop) ==="
 	# [.] keeps pkill from matching this very ssh command
-	ssh -t "$ROBOT" "cd $DIR && pkill -f '[.]venv/bin/juno' || true; set -a && . ./juno.env && set +a && exec $UV run juno"
+	ssh -t "$ROBOT" "cd $DIR && pkill -f '[.]venv/bin/juno' || true; set -a && . ./juno.env && set +a && exec $UV run $cmd"
 fi
