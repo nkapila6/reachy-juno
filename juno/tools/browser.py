@@ -24,7 +24,11 @@ def connect():
         _http.headers["Authorization"] = f"Bearer {config.PINCHTAB_TOKEN}"
     for _ in range(15):  # pinchtab may still be starting
         try:
-            for inst in _http.get(f"{config.PINCHTAB_URL}/instances", timeout=5).json():
+            r = _http.get(f"{config.PINCHTAB_URL}/instances", timeout=5)
+            if r.status_code == 401:
+                log.error("pinchtab rejected the token; check PINCHTAB_TOKEN")
+                return
+            for inst in r.json():
                 if inst.get("headless") is False and inst.get("status") == "running":
                     _instance = inst["id"]
                     return
