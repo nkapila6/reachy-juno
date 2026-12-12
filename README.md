@@ -12,36 +12,27 @@ Everything runs on the robot except the browser, which is a visible Chrome on th
 
 ```mermaid
 flowchart LR
-    mic[Robot mic] --> wake["hey Juno detector<br/>local, every 80 ms"]
-    mic --> vad["VAD<br/>0.4 s pause starts early<br/>1.0 s pause confirms"]
-
-    wake -->|instant| react[Nod, or stop talking]
-    wake -->|"heard hey Juno"| gate
-
-    vad -->|clip| stt[gpt-4o-transcribe]
-    vad -->|clip audio| gemini["Gemini 3.5 Flash-Lite<br/>hears the clip"]
-    vad -->|confirmed or cancelled| gate
-
-    stt -->|"said Juno?"| gate{Gate}
-    gemini -->|sentences| gate
+    mic[Robot mic] ==> wake["hey Juno detector<br/>local, ~0.1 s"]
+    wake ==>|"nod, or cut Juno off"| gemini["Gemini 3.5 Flash-Lite<br/>hears the clip, writes the reply"]
+    gemini ==>|sentences| tts["ElevenLabs Flash<br/>George's voice"]
+    tts ==> out[Robot speaker + head motion]
     gemini <-->|tool calls| tools["Browser via PinchTab<br/>web search<br/>notes in context/"]
 
-    gate -->|"follow-up without the name"| haiku["Claude Haiku<br/>answers or passes"]
-    gate -->|open| tts[ElevenLabs Flash, George]
-    haiku --> tts
-    tts --> out[Robot speaker + head motion]
+    mic -.-> stt["gpt-4o-transcribe<br/>every clip, in the background"]
+    stt -.->|"confirms Juno was said,<br/>or catches what the detector missed"| gemini
+    stt -.->|"no Juno"| drop["ignored, no LLM call"]
 ```
 
-The short version:
+Bold is a normal turn. Dotted is the safety net.
 
-- Gemini listens to the audio clip directly and starts writing a reply while a transcript runs alongside it.
-- The gate holds the speaker until Juno is sure the line was meant for it. Either the local wake word fired, or the transcript says "Juno".
+- Juno only answers when someone says "hey Juno". Everything else is transcribed and dropped, with no LLM call.
+- The local detector hears "hey Juno" in about 0.1 s. Juno nods straight away and Gemini starts on the audio clip.
+- The transcript still runs on every clip. It confirms the name was really said, so a detector false alarm stays silent. It also catches calls the detector missed, like a plain "Juno", about a second slower.
 - Replies start at the first 0.4 s pause instead of waiting a full second. If you keep talking, the early attempt is dropped before anything is said.
-- After Juno speaks it listens for 10 s without needing its name. Haiku decides whether those lines are for Juno or just chatter, and replies `[pass]` to stay quiet.
-- Talking over Juno interrupts it, same as the Go agent.
+- While Juno talks, only "hey Juno" cuts it off. Applause and chatter don't.
 - At most 3 sentences per reply. Facts about the event live in `context/*.md` and get read only when needed.
 
-First word lands about 2.3 s after you stop talking. The head reacts to "hey Juno" within about 0.1 s.
+First word lands about 2.3 s after you stop talking when the detector catches the call, about 4 s when only the transcript does.
 
 The wake word model is its own project: [hey-juno-wakeword](https://github.com/nkapila6/hey-juno-wakeword), also on [Hugging Face](https://huggingface.co/nkapila6/hey-juno-openwakeword).
 
@@ -75,8 +66,7 @@ Everything is an env var in `juno.env`. The useful ones:
 |---|---|---|
 | `JUNO_WAKE` | off | `oww` turns on the local hey Juno detector |
 | `JUNO_LLM_MODEL` | `google/gemini-3.5-flash-lite` | the model that hears the clip |
-| `JUNO_LLM_HEARS` | `1` | `0` goes back to plain transcribe, then LLM |
-| `JUNO_TEXT_MODEL` | `anthropic/claude-haiku-5.5` | follow-ups and interruptions |
+| `JUNO_LLM_HEARS` | `1` | `0` goes back to the old transcribe-then-LLM pipeline, with a 10 s follow-up window |
 | `JUNO_VOICE` | `george` | ElevenLabs voice |
 | `JUNO_VOLUME` | `4` | soft-clip drive, higher is louder |
 | `JUNO_VAD_THRESHOLD` | `800` | mic level that counts as speech |

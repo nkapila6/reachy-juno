@@ -16,8 +16,9 @@ from juno.vad import Vad
 log = logging.getLogger(__name__)
 
 WAKE = re.compile(r"\bjun(o|eau)\b", re.I)  # STT sometimes spells it Juneau
+LOOSE = re.compile(r"\bj[uo]n", re.I)  # detector already fired; Juno, June, Juneau, Jono all count as confirmation
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-FOLLOWUP_S = 10.0  # after Juno speaks, it hears the room without needing its name
+FOLLOWUP_S = 10.0  # legacy pipeline only: after Juno speaks, it hears the room without needing its name
 OVERHEARD_S = 30.0  # lines without "Juno" this recent get passed along when someone does call it
 HISTORY_TURNS = 10
 MAX_TOOL_ROUNDS = 6
@@ -56,8 +57,10 @@ class Agent:
         """Mic thread: every chunk of audio lands here."""
         if self.wake and not self.muted:
             self.wake.feed(frame)  # the detector hears everything, even while Juno thinks
-        # muted, or thinking / running tools; but keep listening during an early start, they may not be done
-        if self.muted or (self.busy and not self.audio.playing() and not self._spec):
+        # muted, or thinking / running tools; but keep listening during an early start (they may not be done)
+        # and right after "hey Juno" cut Juno off (the rest of the sentence is coming)
+        recent_wake = time.monotonic() - self._woke_at < 5.0
+        if self.muted or (self.busy and not self.audio.playing() and not self._spec and not recent_wake):
             if self._spec:
                 self._spec.resolve(cancelled=True)
                 self._spec = None
@@ -69,7 +72,7 @@ class Agent:
             self._talk_start = time.monotonic()  # the window is judged by when speech began
         if self._spec:
             return self._follow_spec(clip)
-        if self.busy:  # Juno is talking, so anything said now is a barge-in, like the Go agent
+        if self.busy and not config.LLM_HEARS:  # legacy: anything said while Juno talks is a barge-in
             if clip:  # transcribe off-thread so the mic loop never stalls
                 threading.Thread(target=self._check_barge, args=(clip,), daemon=True).start()
             return
@@ -160,19 +163,23 @@ class Agent:
     def _heard(self, clip, started, spec=None):
         in_window = started <= self._followup_until
         woke = self._woke_at >= started - 0.3  # the detector fired during this clip
-        if config.LLM_HEARS:  # the LLM listens to the clip itself; the transcript only gates and logs
+        if config.LLM_HEARS:  # Juno only answers "hey Juno"; everything else is dropped without an LLM call
             stt = self._pool.submit(openrouter.transcribe, clip, self.audio.in_rate)
-            recent = self._recent_overheard()
-            parts = [openrouter.audio_part(clip, self.audio.in_rate),
-                     {"type": "text", "text": "(If this clip says Juno, it's for you: answer it.)"}]
-            if recent:
-                parts.insert(0, {"type": "text", "text": f"(said nearby just before: {recent})"})
-            gate = _WakeGate(self, stt, in_window, woke, spec)
-            self._respond(parts, gate, recent)
-            # follow-ups without "Juno" go to the text model, which is better at passing; so do calls the
-            # hearing model wrongly passed on
-            if gate.verdict == "window" or (gate.verdict == "called" and gate.passed):
-                self._answer(gate.transcript(), called=False)
+            if not woke:  # backup for detector misses: the transcript has to say Juno
+                if spec and not spec.wait():
+                    return  # they kept talking; the longer clip comes next
+                text = stt.result().strip()
+                if not WAKE.search(text):
+                    if text:
+                        log.info("ignored: %s", text)
+                    return
+                self.motion.nod()
+            parts = [openrouter.audio_part(clip, self.audio.in_rate), {"type": "text", "text": prompts.CALLED}]
+            gate = _WakeGate(self, stt, spec)
+            self._respond(parts, gate)
+            if gate.passed:  # called by name, so a pass is a mistake: one more try from the words
+                self.motion.set("thinking")
+                self._respond(gate.transcript())
             return
         text = openrouter.transcribe(clip, self.audio.in_rate).strip()
         log.info("heard: %s", text)
@@ -202,32 +209,17 @@ class Agent:
         self._overheard.clear()
         return f"(said nearby just before: {recent})\n{text}" if recent else text
 
-    def _judge(self, text, in_window):
-        """Logs what was heard. "called" if it named Juno, "window" if it came right after Juno spoke, else False."""
-        log.info("heard: %s", text)
-        self.feed.append(("heard", text))
-        if not text:
-            return False
-        if WAKE.search(text):
-            self.motion.nod()
-            self.motion.set("thinking")
-            return "called"
-        if in_window:
-            return "window"
-        self._overheard.append((time.monotonic(), text))  # in case the next line is "Juno, do that"
-        return False
-
-    def _respond(self, content, gate=None, recent=""):
+    def _respond(self, content, gate=None):
         turn = [{"role": "user", "content": content}]
         for _ in range(MAX_TOOL_ROUNDS):
-            messages = [{"role": "system", "content": prompts.system()}]
+            messages = [{"role": "system", "content": prompts.system(followups=not config.LLM_HEARS)}]
             messages += [m for t in self.history for m in t] + turn
             said, calls, passed = self._stream_reply(messages, gate)
             if passed:
                 if not gate:
                     log.info("passed")
                 elif gate.verdict == "called":
-                    log.info("hearing model passed on a call, asking the text model")
+                    log.info("passed on a call by name, retrying from the transcript")
                     gate.passed = True
                 return  # not for Juno: keep it out of history
             self._spoke = self._spoke or bool(said)
@@ -246,18 +238,14 @@ class Agent:
             for c in calls:
                 turn.append({"role": "tool", "tool_call_id": c["id"], "content": self._run_tool(c)})
         if gate:  # history keeps the words, not the audio
-            self._overheard.clear()
-            words = gate.transcript()
-            turn[0] = {"role": "user", "content": f"(said nearby just before: {recent})\n{words}" if recent else words}
+            turn[0] = {"role": "user", "content": gate.transcript()}
         self.history.append(turn)
 
     def _stream_reply(self, messages, gate=None):
         """Speaks the reply sentence by sentence as it streams. Returns (said, tool calls, passed).
-        With a gate, nothing is spoken or run until the transcript says the clip was for Juno."""
+        With a gate, nothing is spoken or run until the clip is confirmed."""
         said, calls, buf = [], [], ""
-        # the hearing model takes clips; text (follow-ups, barge-ins) goes to the text model when there is one
-        model = config.LLM_MODEL if gate or not config.LLM_HEARS else config.TEXT_MODEL
-        reply = openrouter.chat(messages, tools.SCHEMAS, model)
+        reply = openrouter.chat(messages, tools.SCHEMAS)
         try:
             for kind, data in reply:
                 if self._shushed:
@@ -337,24 +325,21 @@ class _Spec:
 
 
 class _WakeGate:
-    """For a clip the LLM hears directly: did it name Juno? Asks the transcript once, then remembers.
-    Only "called" lets the hearing model speak; "window" lines are handed to the text model instead."""
+    """Holds Juno's reply until the clip is confirmed: the VAD agrees they stopped,
+    and the transcript has Juno in it (the detector alone can false-alarm)."""
 
-    def __init__(self, agent, stt, in_window, woke=False, spec=None):
-        self.agent, self.stt, self.in_window = agent, stt, in_window
-        self.spec = spec
-        self.verdict = "called" if woke else None  # the local detector already heard "hey Juno"
-        self.woke = woke
+    def __init__(self, agent, stt, spec=None):
+        self.agent, self.stt, self.spec = agent, stt, spec
+        self.verdict = None
         self.text = None
         self.passed = False
 
     def transcript(self):
-        """The words, for logs and history. A woken clip never needed them to decide."""
+        """The words, for the Juno check, logs and history. Fetched once."""
         if self.text is None:
             self.text = self.stt.result().strip()
-            if self.woke:
-                log.info("heard (woke): %s", self.text)
-                self.agent.feed.append(("heard", self.text))
+            log.info("heard: %s", self.text)
+            self.agent.feed.append(("heard", self.text))
         return self.text
 
     def ready(self):
@@ -369,5 +354,10 @@ class _WakeGate:
             self.verdict = "dropped"  # they kept talking: say nothing, log nothing
             return False
         if self.verdict is None:
-            self.verdict = self.agent._judge(self.transcript(), self.in_window)
+            if LOOSE.search(self.transcript()):
+                self.verdict = "called"
+                self.agent.motion.set("thinking")
+            else:
+                self.verdict = "false alarm"
+                log.info("wake word fired, but no Juno in: %s", self.text)
         return self.verdict == "called"
