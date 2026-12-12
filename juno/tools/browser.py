@@ -37,7 +37,8 @@ def connect():
 def _call(method, path, **kw):
     headers = {"X-Instance-Id": _instance} if _instance else {}
     r = _http.request(method, config.PINCHTAB_URL + path, headers=headers, timeout=30, **kw)
-    r.raise_for_status()
+    if not r.ok:  # pinchtab's message ("browser did not open a new tab") beats a bare 500
+        raise RuntimeError(f"pinchtab {r.status_code}: {r.text[:300]}")
     return r
 
 

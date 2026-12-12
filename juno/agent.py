@@ -16,7 +16,8 @@ log = logging.getLogger(__name__)
 
 WAKE = re.compile(r"\bjun(o|eau)\b", re.I)  # STT sometimes spells it Juneau
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-FOLLOWUP_S = 8.0  # after Juno speaks, it hears the room without needing its name
+FOLLOWUP_S = 10.0  # after Juno speaks, it hears the room without needing its name
+OVERHEARD_S = 30.0  # lines without "Juno" this recent get passed along when someone does call it
 HISTORY_TURNS = 10
 MAX_TOOL_ROUNDS = 6
 
@@ -34,6 +35,8 @@ class Agent:
         self._shushed = False
         self._spoke = False
         self._followup_until = 0.0
+        self._talk_start = 0.0
+        self._overheard = deque(maxlen=5)
         self._fillers = [openrouter.speak(f) for f in prompts.FILLERS]  # ready to play instantly
 
     # --- called from other threads ---
@@ -45,6 +48,8 @@ class Agent:
             return
         was_talking = self.vad.talking
         clip = self.vad.feed(frame)
+        if self.vad.talking and not was_talking:
+            self._talk_start = time.monotonic()  # the window is judged by when speech began
         if self.busy:  # Juno is talking, so anything said now is a barge-in, like the Go agent
             if clip:  # transcribe off-thread so the mic loop never stalls
                 threading.Thread(target=self._check_barge, args=(clip,), daemon=True).start()
@@ -52,7 +57,7 @@ class Agent:
         if self.vad.talking and not was_talking:
             self.motion.set("listening")
         if clip:
-            self.inbox.put(("heard", clip))
+            self.inbox.put(("heard", (clip, self._talk_start)))
         elif was_talking and not self.vad.talking:
             self.motion.set("idle")  # too short, thrown away
 
@@ -88,7 +93,7 @@ class Agent:
             self._spoke = False
             try:
                 if kind == "heard":
-                    self._heard(data)
+                    self._heard(*data)
                 elif kind == "barge":
                     self._answer(data, called=True)
                 elif kind == "say":
@@ -102,15 +107,16 @@ class Agent:
             self.motion.set("idle")
             self.busy = False
 
-    def _heard(self, clip):
+    def _heard(self, clip, started):
         text = openrouter.transcribe(clip, self.audio.in_rate).strip()
         log.info("heard: %s", text)
         self.feed.append(("heard", text))
         if not text:
             return
         called = bool(WAKE.search(text))
-        if not called and time.monotonic() > self._followup_until:
-            return  # not for us
+        if not called and started > self._followup_until:
+            self._overheard.append((time.monotonic(), text))  # in case the next line is "Juno, do that"
+            return
         self._answer(text, called)
 
     def _answer(self, text, called):
@@ -118,7 +124,15 @@ class Agent:
             self.motion.nod()
             self.audio.play(random.choice(self._fillers))
         self.motion.set("thinking")
-        self._respond(text)
+        self._respond(self._with_overheard(text))
+
+    def _with_overheard(self, text):
+        now = time.monotonic()
+        recent = [t for when, t in self._overheard if now - when < OVERHEARD_S]
+        self._overheard.clear()
+        if not recent:
+            return text
+        return f"(said nearby just before: {' / '.join(recent)})\n{text}"
 
     def _respond(self, text):
         turn = [{"role": "user", "content": text}]
