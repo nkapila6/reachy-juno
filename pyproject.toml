@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Reachy Mini as Juno: job hunter, co-host and MC for AI Tinkerers Dubai"
 requires-python = ">=3.11"
 dependencies = [
+    "ddgs>=9.16.1",
     "numpy",
     "openai",
     "reachy-mini==1.9.0",
