@@ -75,8 +75,6 @@ class Audio:
             n += 1
             if n % 50 == 1:  # mic level every so often, for tuning VAD_THRESHOLD
                 log.info("mic rms=%.0f", np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
-            if self.playing():
-                continue  # don't listen to ourselves
             on_frame(frame)
 
     def play(self, pcm: bytes, rate: int = config.TTS_SAMPLE_RATE):

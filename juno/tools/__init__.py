@@ -1,5 +1,5 @@
-# Every tool Juno can call, in one place for agent.py. Every mode gets all of them.
-from juno.tools import browser, search
+# Every tool Juno can call, in one place for agent.py.
+from juno.tools import browser, notes, search
 
-SCHEMAS = browser.SCHEMAS + search.SCHEMAS
-TOOLS = {**browser.TOOLS, **search.TOOLS}
+SCHEMAS = browser.SCHEMAS + search.SCHEMAS + notes.SCHEMAS
+TOOLS = {**browser.TOOLS, **search.TOOLS, **notes.TOOLS}

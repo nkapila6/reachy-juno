@@ -9,6 +9,9 @@ from juno import config
 client = OpenAI(base_url=config.OPENROUTER_URL, api_key=config.OPENROUTER_API_KEY)
 
 
+STT_HINT = "Juno is a Reachy Mini robot on stage at AI Tinkerers Dubai. People address it as Juno."
+
+
 def transcribe(pcm: bytes, sample_rate: int) -> str:
     # pcm is mono int16; wrap it as a wav so the API knows the format
     buf = io.BytesIO()
@@ -19,7 +22,7 @@ def transcribe(pcm: bytes, sample_rate: int) -> str:
         w.writeframes(pcm)
     buf.name = "clip.wav"  # the SDK reads the file type from the name
     buf.seek(0)            # rewind so the SDK reads from the start
-    return client.audio.transcriptions.create(model=config.STT_MODEL, file=buf).text.strip()
+    return client.audio.transcriptions.create(model=config.STT_MODEL, file=buf, prompt=STT_HINT).text.strip()
 
 
 def chat(messages, tools=None):
