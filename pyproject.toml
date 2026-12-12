@@ -1,0 +1,22 @@
+[project]
+name = "juno"
+version = "0.1.0"
+description = "Reachy Mini as Juno: job hunter, co-host and MC for AI Tinkerers Dubai"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "openai",
+    "reachy-mini==1.9.0",
+    "requests",
+    "websockets",
+]
+
+[project.scripts]
+juno = "juno.main:main"
+
+[dependency-groups]
+dev = ["ruff>=0.6.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
