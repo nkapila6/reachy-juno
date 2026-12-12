@@ -1,5 +1,6 @@
 # Entry point: start the robot, the brain and the phone page, then wait for Ctrl+C.
 import logging
+import signal
 import socket
 import threading
 import time
@@ -25,7 +26,7 @@ def lan_ip():
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
-    for noisy in ("httpx", "openai", "primp", "ddgs", "websockets"):
+    for noisy in ("httpx", "httpx2", "openai", "primp", "ddgs", "websockets"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     audio, motion = Audio(), Motion()
@@ -43,6 +44,7 @@ def main():
     except KeyboardInterrupt:
         log.info("shutting down")
     finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C arrives twice through uv; let cleanup finish
         motion.stop()  # sends the robot to its sleep pose
         audio.stop()
 

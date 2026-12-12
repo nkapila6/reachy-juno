@@ -26,7 +26,7 @@ class Agent:
         self.audio = audio
         self.motion = motion
         self.inbox = queue.Queue()
-        self.vad = Vad(audio.in_rate, config.VAD_THRESHOLD)
+        self.vad = Vad(audio.in_rate, config.VAD_THRESHOLD, end_s=1.0)  # 0.7 cut people off mid-thought
         self.history = deque(maxlen=HISTORY_TURNS)  # whole turns, so tool pairs never split
         self.feed = deque(maxlen=30)  # recent lines, shown on the phone page
         self.busy = False
@@ -186,6 +186,7 @@ class Agent:
             return
         self.motion.set("speaking")
         self.audio.play(pcm)
+        log.info("juno: %s", text)
         self.feed.append(("juno", text))
 
     def _run_tool(self, call):
