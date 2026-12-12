@@ -15,3 +15,5 @@ VAD_THRESHOLD = int(os.environ.get("JUNO_VAD_THRESHOLD", "800"))  # tune on the 
 ROBOT_HOST = os.environ.get("JUNO_ROBOT_HOST", "localhost")
 PINCHTAB_URL = os.environ.get("PINCHTAB_URL", "http://localhost:9867")
 PINCHTAB_TOKEN = os.environ.get("PINCHTAB_TOKEN")  # only if your pinchtab requires one
+CONTROL_PORT = int(os.environ.get("JUNO_CONTROL_PORT", "8080"))
+CONTROL_KEY = os.environ.get("JUNO_CONTROL_KEY")  # phone opens /?key=...; unset means anyone on the wifi
