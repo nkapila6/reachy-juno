@@ -1,5 +1,6 @@
 # Robot mic and speaker via the reachy-mini SDK. Adapted from reachy-11labs-agent.
 import logging
+import os
 import threading
 import time
 import urllib.request
@@ -21,7 +22,7 @@ DSP_CONFIG = (
     ("PP_MGSCALE", (4.0, 1.0, 1.0)),
 )
 
-VOLUME_BOOST = 5.0  # the robot speaker is quiet
+VOLUME_DRIVE = float(os.environ.get("JUNO_VOLUME", "4"))  # tune on the robot; amixer sets the hardware level
 ECHO_TAIL_S = 0.3   # stay deaf a moment after playback so the room echo dies down
 
 
@@ -84,7 +85,8 @@ class Audio:
             # straight-line resample, fine for speech
             n_out = int(len(x) * self.out_rate / rate)
             x = np.interp(np.arange(n_out) * rate / self.out_rate, np.arange(len(x)), x)
-        x = np.clip(x * VOLUME_BOOST, -1.0, 1.0).astype(np.float32)
+        # soft clip: quiet parts get the full boost, loud peaks round off instead of crackling
+        x = (np.tanh(x * VOLUME_DRIVE) / np.tanh(VOLUME_DRIVE)).astype(np.float32)
         self.robot.media.push_audio_sample(x)
         # the SDK queues audio, so track when the queue will run dry
         start = max(time.time(), self._playing_until)
