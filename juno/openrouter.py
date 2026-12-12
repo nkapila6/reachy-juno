@@ -22,7 +22,11 @@ def transcribe(pcm: bytes, sample_rate: int) -> str:
         w.writeframes(pcm)
     buf.name = "clip.wav"  # the SDK reads the file type from the name
     buf.seek(0)            # rewind so the SDK reads from the start
-    return client.audio.transcriptions.create(model=config.STT_MODEL, file=buf, prompt=STT_HINT).text.strip()
+    text = client.audio.transcriptions.create(model=config.STT_MODEL, file=buf, prompt=STT_HINT).text.strip()
+    # on noise the model sometimes just reads the hint back; 4+ words so a bare "Juno" still counts
+    if len(text.split()) >= 4 and text.rstrip(".") in STT_HINT:
+        return ""
+    return text
 
 
 def chat(messages, tools=None):
