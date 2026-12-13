@@ -33,7 +33,8 @@ def audio_part(pcm: bytes, rate: int) -> dict:
 def transcribe(pcm: bytes, sample_rate: int) -> str:
     buf = io.BytesIO(_wav(pcm, sample_rate))
     buf.name = "clip.wav"  # the SDK reads the file type from the name
-    text = client.audio.transcriptions.create(model=config.STT_MODEL, file=buf, prompt=STT_HINT).text.strip()
+    text = client.audio.transcriptions.create(model=config.STT_MODEL, file=buf, prompt=STT_HINT,
+                                              language="en").text.strip()
     # on noise the model sometimes just reads the hint back; 4+ words so a bare "Juno" still counts
     if len(text.split()) >= 4 and text.rstrip(".") in STT_HINT:
         return ""

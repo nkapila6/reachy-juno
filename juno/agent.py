@@ -169,7 +169,8 @@ class Agent:
                 if spec and not spec.wait():
                     return  # they kept talking; the longer clip comes next
                 text = stt.result().strip()
-                if not WAKE.search(text):
+                # a bare "Juno" with no detector hit is usually the hint read back from noise
+                if not WAKE.search(text) or not WAKE.sub("", text).strip(" .,!?"):
                     if text:
                         log.info("ignored: %s", text)
                     return
