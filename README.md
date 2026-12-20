@@ -1,8 +1,8 @@
-# reachy-mc-job
+# reachy-juno
 
-Reachy Mini moves to Dubai. It hunts for a job, fills in the application live in a real browser, gets interviewed by the audience, and if hired, MCs the rest of the session.
+Juno is a voice agent for Reachy Mini. Say "hey Juno" and it answers out loud, checks its event notes, and browses live pages in a visible Chrome window through PinchTab.
 
-Built for AI Tinkerers Dubai Demo Day, Dec 13 2026. The robot is called Juno.
+Demoed at AI Tinkerers Dubai Demo Day, Dec 13 2026. The original pitch was a robot that job-hunts in a browser and then MCs the stage. The build ended up as one voice agent with tools, and that's what the talk showed.
 
 Builds on [reachy-control](https://github.com/nkapila6/reachy-control) (the voice loop) and [reachy-mini-11labs-agents](https://github.com/nkapila6/reachy-mini-11labs-agents) (browser tools). Every model call goes through OpenRouter with one key.
 
@@ -56,7 +56,7 @@ Start PinchTab on the laptop, then from the repo:
 
 That syncs the code (committed or not), installs deps with uv, and starts Juno. Ctrl+C stops it and puts the robot to sleep. `./deploy.sh run juno-mic` checks the mic and what Juno hears, and `./deploy.sh run juno-say "hello"` checks the speaker.
 
-The log prints a phone link (`http://<robot ip>:8080/?key=...`). From there you can shush Juno, mute the mic for MC stretches, or make it say something.
+The log prints a phone link (`http://<robot ip>:8080/?key=...`). From there you can shush Juno, mute the mic for quiet stretches, or make it say something.
 
 ## Knobs
 
@@ -73,4 +73,4 @@ Everything is an env var in `juno.env`. The useful ones:
 
 To fall back to the old pipeline, set `JUNO_LLM_MODEL=anthropic/claude-haiku-5.5` and `JUNO_LLM_HEARS=0`.
 
-[DESIGN.md](DESIGN.md) has the original design notes. It still describes four modes, but the build ended up as one mode with tools.
+[DESIGN.md](DESIGN.md) has the original design notes. It still describes four modes (co-host, job hunt, MC, talk assist), but the build ended up as one mode with tools.
